@@ -3,7 +3,9 @@
  * - rAF 循环刷新时间码与进度条；跨镜头时重算小窗位置。
  * - 小窗位置完全由「当前播放时间所属镜头」的排法 + 原片像素几何算出，
  *   用百分比定位，缩放显示也不偏移。
- * - 可选的手语参考视频会跟随主片播放/暂停/拖动。
+ * - 可选的手语参考视频由 SignSyncController 维护单时间轴同步：
+ *   暂停拖动即时定位到对应手语帧；播放时差超 0.35s 自动校正；
+ *   未就绪/跟不上/读不出时显示占位，对齐后自动跟播。
  */
 import { ProofStore, shotAtTime, type ShotState } from './store';
 import {
@@ -13,6 +15,7 @@ import {
   type SolveConfig,
 } from './solver';
 import { formatClock, clamp } from './format';
+import { SignSyncController } from './signSync';
 
 export interface PlayerElements {
   video: HTMLVideoElement;
@@ -26,7 +29,14 @@ export interface PlayerElements {
   pipTag: HTMLElement;
   pipSize: HTMLElement;
   pipPlaceholder: HTMLElement;
+  pipSignStatus: HTMLElement;
+  pipSignRetry: HTMLButtonElement;
   signVideo: HTMLVideoElement;
+}
+
+export interface PlayerHooks {
+  /** 手语参考片加载/解码失败时的外层提示（如 toast） */
+  onSignError?: (message: string) => void;
 }
 
 export class PlayerController {
@@ -36,10 +46,26 @@ export class PlayerController {
   private scrubbing = false;
   private lastShotId: string | null = null;
   private unsubscribe: () => void;
+  private signSync: SignSyncController;
 
-  constructor(store: ProofStore, el: PlayerElements) {
+  constructor(store: ProofStore, el: PlayerElements, hooks: PlayerHooks = {}) {
     this.store = store;
     this.el = el;
+
+    this.signSync = new SignSyncController(
+      el.video,
+      {
+        box: el.pipBox,
+        video: el.signVideo,
+        placeholder: el.pipPlaceholder,
+        title:
+          el.pipPlaceholder.querySelector<HTMLElement>('.pip-placeholder-title') ??
+          el.pipPlaceholder,
+        status: el.pipSignStatus,
+        retry: el.pipSignRetry,
+      },
+      { onError: hooks.onSignError },
+    );
 
     el.video.addEventListener('loadedmetadata', this.onLoadedMetadata);
     el.video.addEventListener('play', this.onPlayState);
@@ -54,11 +80,6 @@ export class PlayerController {
     window.addEventListener('pointerup', this.onWindowPointerUp);
     el.range.addEventListener('input', this.onRangeInput);
 
-    el.signVideo.addEventListener('loadeddata', () => {
-      el.signVideo.hidden = false;
-      el.pipPlaceholder.hidden = true;
-    });
-
     this.unsubscribe = store.subscribe(() => {
       this.renderTicks();
       this.renderPip();
@@ -71,6 +92,7 @@ export class PlayerController {
   destroy(): void {
     cancelAnimationFrame(this.raf);
     this.unsubscribe();
+    this.signSync.destroy();
     window.removeEventListener('pointerup', this.onWindowPointerUp);
   }
 
@@ -84,7 +106,10 @@ export class PlayerController {
 
   seek(time: number): void {
     const d = this.el.video.duration || this.store.state.duration || 0;
-    this.el.video.currentTime = clamp(time, 0, d || time);
+    const t = clamp(time, 0, d || time);
+    this.el.video.currentTime = t;
+    // 显式跳转（微调/定位/重启）同样驱动手语参考片到同一时间轴时刻
+    this.signSync.seekToMain(t);
     this.renderPip();
   }
 
@@ -109,15 +134,11 @@ export class PlayerController {
   };
 
   loadSign(url: string): void {
-    this.el.signVideo.src = url;
-    this.el.signVideo.load();
+    this.signSync.load(url);
   }
 
   clearSign(): void {
-    this.el.signVideo.removeAttribute('src');
-    this.el.signVideo.load();
-    this.el.signVideo.hidden = true;
-    this.el.pipPlaceholder.hidden = false;
+    this.signSync.clear();
   }
 
   private onLoadedMetadata = (): void => {
@@ -133,11 +154,8 @@ export class PlayerController {
     const playing = !this.el.video.paused;
     this.el.playBtn.textContent = playing ? '⏸' : '▶';
     this.el.playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
-    if (playing) {
-      if (this.el.signVideo.src) void this.el.signVideo.play().catch(() => {});
-    } else {
-      this.el.signVideo.pause();
-    }
+    // 立即把播放/暂停意图传给手语同步控制器（rAF 兜底校正）
+    this.signSync.onMainPlayState(playing);
   };
 
   private onWindowPointerUp = (): void => {
@@ -146,7 +164,11 @@ export class PlayerController {
 
   private onRangeInput = (): void => {
     const t = Number.parseFloat(this.el.range.value);
-    if (Number.isFinite(t)) this.el.video.currentTime = t;
+    if (Number.isFinite(t)) {
+      this.el.video.currentTime = t;
+      // 修复「暂停后拖进度，小窗停在旧动作」：拖动每一帧都把手语片带到所选时刻
+      this.signSync.seekToMain(t);
+    }
     this.renderPip();
   };
 
@@ -179,13 +201,9 @@ export class PlayerController {
       this.renderPip();
     }
 
-    // 可选手语参考视频的轻量同步
-    const sign = this.el.signVideo;
-    if (sign.src && sign.readyState >= 2 && !v.paused) {
-      if (Math.abs(sign.currentTime - t) > 0.35) {
-        sign.currentTime = clamp(t, 0, sign.duration || t);
-      }
-    }
+    // 手语参考片单时间轴同步：暂停拖动对位、播放中 0.35s 漂移校正、
+    // 未就绪/跟不上/出错时的占位与自动跟播都在 SignSyncController 内处理
+    this.signSync.tick(t, !v.paused);
 
     this.raf = requestAnimationFrame(this.loop);
   };

@@ -164,6 +164,10 @@ export class ProofStore {
     if (s.videoUrl && s.videoRevoke && s.videoUrl.startsWith('blob:')) {
       URL.revokeObjectURL(s.videoUrl);
     }
+    // 新原片意味着新时间轴：同时回收上一条手语参考的 blob URL
+    if (s.signUrl && s.signRevoke && s.signUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(s.signUrl);
+    }
     s.hasVideo = true;
     s.videoName = meta.name;
     s.videoUrl = meta.url;
@@ -189,6 +193,8 @@ export class ProofStore {
     s.signName = null;
     s.signUrl = null;
     s.signRevoke = false;
+    // 注意：手语参考的播放器侧清理由 main.ts 在 loadMedia 后调用 player.clearSign()
+    // 完成（DOM 视频元素不归 store 管）。
 
     this.recompute();
     this.emit();

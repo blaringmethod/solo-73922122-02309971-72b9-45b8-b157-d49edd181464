@@ -64,11 +64,13 @@ export function mountApp(app: HTMLElement): AppHandle {
             <div id="pipBox" class="pip-box" hidden>
               <video id="signVideo" class="pip-sign" muted playsinline preload="metadata" hidden></video>
               <div id="pipPlaceholder" class="pip-placeholder">
-                <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <svg class="pip-placeholder-icon" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                   <rect x="3" y="5" width="18" height="14" rx="2"/>
                   <rect x="12" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>
                 </svg>
                 <span class="pip-placeholder-title">手语小窗（位置预览）</span>
+                <span id="pipSignStatus" class="pip-sign-status" aria-live="polite" hidden></span>
+                <button id="pipSignRetry" class="btn btn-small pip-retry-btn" type="button" hidden>重新载入手语参考</button>
                 <span id="pipSize" class="pip-size"></span>
               </div>
               <div id="pipTag" class="pip-tag"></div>
@@ -142,20 +144,28 @@ const toastEl = document.getElementById('toast') as HTMLElement;
 
 // ---- 全局状态与控制器 ----
 const store = new ProofStore();
-const player = new PlayerController(store, {
-  video,
-  playBtn: document.getElementById('playBtn') as HTMLButtonElement,
-  restartBtn: document.getElementById('restartBtn') as HTMLButtonElement,
-  timeLabel: document.getElementById('timeLabel') as HTMLElement,
-  durationLabel: document.getElementById('durationLabel') as HTMLElement,
-  range: document.getElementById('range') as HTMLInputElement,
-  ticks: document.getElementById('ticks') as HTMLElement,
-  pipBox: document.getElementById('pipBox') as HTMLElement,
-  pipTag: document.getElementById('pipTag') as HTMLElement,
-  pipSize: document.getElementById('pipSize') as HTMLElement,
-  pipPlaceholder: document.getElementById('pipPlaceholder') as HTMLElement,
-  signVideo: document.getElementById('signVideo') as HTMLVideoElement,
-});
+const player = new PlayerController(
+  store,
+  {
+    video,
+    playBtn: document.getElementById('playBtn') as HTMLButtonElement,
+    restartBtn: document.getElementById('restartBtn') as HTMLButtonElement,
+    timeLabel: document.getElementById('timeLabel') as HTMLElement,
+    durationLabel: document.getElementById('durationLabel') as HTMLElement,
+    range: document.getElementById('range') as HTMLInputElement,
+    ticks: document.getElementById('ticks') as HTMLElement,
+    pipBox: document.getElementById('pipBox') as HTMLElement,
+    pipTag: document.getElementById('pipTag') as HTMLElement,
+    pipSize: document.getElementById('pipSize') as HTMLElement,
+    pipPlaceholder: document.getElementById('pipPlaceholder') as HTMLElement,
+    pipSignStatus: document.getElementById('pipSignStatus') as HTMLElement,
+    pipSignRetry: document.getElementById('pipSignRetry') as HTMLButtonElement,
+    signVideo: document.getElementById('signVideo') as HTMLVideoElement,
+  },
+  {
+    onSignError: (message) => toast(message),
+  },
+);
 const overlay = new PreserveOverlay(document.getElementById('drawLayer') as HTMLCanvasElement, store);
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -206,6 +216,9 @@ function bindVideoMetadata(name: string, url: string, revoke: boolean): void {
     stage.style.setProperty('--ar', `${w} / ${h}`);
     emptyState.hidden = true;
     store.loadMedia({ name, url, width: w, height: h, duration: Number.isFinite(d) ? d : 0, revokeUrl: revoke });
+    // 新原片是一条新时间轴：仓库已清空手语参考状态，播放器侧同步撤下旧参考，
+    // 避免上一条参考片继续对到新片时间上。
+    player.clearSign();
     player.renderTicks();
   };
   video.addEventListener('loadedmetadata', onMeta);

@@ -418,14 +418,58 @@ button {
   gap: 4px;
   width: 100%;
   height: 100%;
+  /* 顶部留出 pip-tag 标签条的高度，避免多行状态文案与标签重叠 */
+  padding: 20px 6px 6px;
+  box-sizing: border-box;
   color: #5eead4;
   text-align: center;
-  padding: 6px;
 }
 .pip-placeholder-title {
   font-size: clamp(9px, 1.1vw, 13px);
   font-weight: 700;
   letter-spacing: 0.08em;
+}
+.pip-placeholder-icon {
+  flex: none;
+}
+.pip-sign-status {
+  font-size: clamp(8px, 0.85vw, 11px);
+  line-height: 1.35;
+  color: rgba(153, 246, 228, 0.92);
+  text-align: center;
+  max-width: 94%;
+}
+.pip-retry-btn {
+  /* pip-layer 整体 pointer-events:none，重试按钮单独恢复点击 */
+  pointer-events: auto;
+  margin-top: 2px;
+  padding: 2px 10px;
+  font-size: clamp(9px, 0.9vw, 11px);
+  line-height: 1.5;
+}
+/* 载入中 / 跟不上：琥珀色提示 */
+.pip-placeholder.is-sign-loading .pip-placeholder-title,
+.pip-placeholder.is-sign-stalled .pip-placeholder-title {
+  color: #fcd34d;
+}
+.pip-placeholder.is-sign-loading .pip-sign-status,
+.pip-placeholder.is-sign-stalled .pip-sign-status {
+  color: rgba(254, 243, 199, 0.92);
+}
+.pip-placeholder.is-sign-loading .pip-placeholder-icon,
+.pip-placeholder.is-sign-stalled .pip-placeholder-icon,
+.pip-placeholder.is-sign-error .pip-placeholder-icon {
+  display: none;
+}
+/* 读不出：红色错误占位 */
+.pip-placeholder.is-sign-error {
+  color: #fca5a5;
+}
+.pip-placeholder.is-sign-error .pip-placeholder-title {
+  color: #fca5a5;
+}
+.pip-placeholder.is-sign-error .pip-sign-status {
+  color: rgba(254, 202, 202, 0.95);
 }
 .pip-size {
   font-family: var(--mono);
